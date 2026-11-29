@@ -469,6 +469,50 @@ mod tests {
     }
 
     #[test]
+    fn a_file_stamped_clean_is_read_again_once_the_rules_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("session.log");
+        // Built rather than spelled out, as secrets.rs's own AWS fixture is.
+        fs::write(
+            &file_path,
+            format!("leak AKIA{} here\n", "ABCDEFGHIJKLMNOP"),
+        )
+        .unwrap();
+        let state_path = dir.path().join("watermark.json");
+        let scan = |rules: &[Pattern]| {
+            scan_paths(
+                std::slice::from_ref(&file_path),
+                rules,
+                &opts(state_path.clone(), false),
+            )
+            .unwrap()
+        };
+        let narrow = crate::patterns::PatternSet::Infra.patterns();
+
+        let first = scan(&narrow);
+        let repeat = scan(&narrow);
+        let widened = scan(&all_patterns());
+
+        assert!(
+            matches!(first.results[0].outcome, FileOutcome::Clean),
+            "the infra set must not match an AWS key, or this test proves nothing"
+        );
+        assert!(
+            matches!(
+                repeat.results[0].outcome,
+                FileOutcome::Skipped {
+                    reason: SkipReason::Unchanged
+                }
+            ),
+            "under the same rules the clean stamp must still skip the file"
+        );
+        assert!(
+            matches!(widened.results[0].outcome, FileOutcome::Redacted { .. }),
+            "new rules must re-read the file and find the key the old rules could not"
+        );
+    }
+
+    #[test]
     fn a_watermark_save_leaves_no_temp_file_and_reloads() {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("watermark.json");

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Watermark {
     files: HashMap<String, FileState>,
-    // Fingerprint of the rules that produced each cached unresolved result; under different rules the file is read again.
+    // Fingerprint of the rules every recorded verdict was reached under; under different rules every file is read again.
     #[serde(default)]
     rules: String,
 }
@@ -46,14 +46,14 @@ fn key_for(path: &Path) -> String {
 }
 
 impl Watermark {
-    // Clean stamps survive a rules change as they always have; only cached unresolved results are dropped with it.
+    // A clean stamp is a verdict of the rules that produced it, so a new release or pattern set re-reads every file.
     pub fn load(state_path: &Path, rules: &str) -> Self {
         let mut wm: Self = std::fs::read_to_string(state_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         if wm.rules != rules {
-            wm.files.retain(|_, state| state.unresolved.is_none());
+            wm.files.clear();
             wm.rules = rules.to_string();
         }
         wm
@@ -166,6 +166,34 @@ mod tests {
             !reloaded.is_unchanged(target, mtime + Duration::from_secs(1), 100),
             "mtime change must invalidate"
         );
+    }
+
+    #[test]
+    fn a_rules_change_drops_clean_stamps_and_unresolved_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_path = dir.path().join("watermark.json");
+        let clean = Path::new("/some/clean.jsonl");
+        let flagged = Path::new("/some/flagged.jsonl");
+        let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        let mut wm = Watermark::load(&state_path, "rules-v1");
+        wm.record(clean, mtime, 100);
+        wm.record_unresolved(flagged, mtime, 100, Unresolved::default());
+        wm.save(&state_path).unwrap();
+
+        let same = Watermark::load(&state_path, "rules-v1");
+        assert!(
+            same.is_unchanged(clean, mtime, 100),
+            "same rules keep the clean stamp"
+        );
+        assert!(same.cached_unresolved(flagged, mtime, 100).is_some());
+
+        let upgraded = Watermark::load(&state_path, "rules-v2");
+        assert!(
+            !upgraded.is_unchanged(clean, mtime, 100),
+            "a file stamped clean under older rules must be read again under new ones"
+        );
+        assert!(upgraded.cached_unresolved(flagged, mtime, 100).is_none());
     }
 
     #[test]

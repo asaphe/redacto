@@ -1,7 +1,14 @@
 # Changelog
 
-## v0.3.0
+## Unreleased
 
+- **Changed**: a rule set change (a new release or a different `--patterns`)
+  now drops every clean stamp in the watermark, not only cached unresolved
+  results, so the next run reads every file again. Before, a rule added in a
+  new release never reached a file already stamped clean. Expect one full
+  re-scan after each upgrade.
+
+## v0.3.0
 - **Changed**: the plugin no longer sweeps every log sink at every session start.
   About 20 sessions starting together ran 13 full sweeps at once over an 18 GB
   corpus. Each used up to 1 GB, some ran 53 minutes and outlived their
