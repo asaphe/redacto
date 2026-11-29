@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.1
 
 - **Changed**: a rule set change (a new release or a different `--patterns`)
   now drops every clean stamp in the watermark, not only cached unresolved
