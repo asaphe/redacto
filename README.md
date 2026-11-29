@@ -52,27 +52,27 @@ remembers what was found in such a file, so later runs report it again without
 re-reading it. The file is read again once it changes, or once the rule set
 changes (the binary version, the patterns in use, or `--patterns`).
 
+A file that scanned clean is skipped the same way, and a rule set change
+drops those stamps too: the first run after an upgrade, or under a different
+`--patterns`, reads every file again, so a rule added in a new release reaches
+files that were stamped clean before it existed.
+
 ### Three ways a scan reports clean when it did not run
 
 Each of these produces a clean-looking summary rather than an error, so
 nothing prompts you to look twice. They matter most when the scan is the gate
 before publishing something.
 
-**A file that once scanned clean is skipped, even under wider patterns.** The
+**A file that once scanned clean is skipped while the rules hold.** The
 watermark records a path when the scan found nothing (or when `--write`
-finished redacting it), keyed on mtime and size. A later scan of that file,
-unmodified, is skipped as unchanged — including a scan you widened. Scanning
-with `--patterns secrets`, then re-scanning the same file with `--patterns
-all`, reports clean: the second run never opened it, and the infra IDs a fresh
-state dir finds are invisible. The same applies after upgrading to a release
-that adds a pattern.
+finished redacting it), keyed on mtime and size, and skips it unmodified on
+later runs under the same rule set. A changed rule set (a new release, a
+different `--patterns`) re-reads it. Within one rule set, a skip is a previous
+verdict, not a fresh read: pass `--state-dir "$(mktemp -d)"` whenever the
+answer needs to come from the file itself.
 
 A file that *matched* in report-only mode is not recorded, so re-scanning it
-does re-scan. The trap is one-directional and lands on exactly the files you
-have most reason to believe are fine.
-
-Pass `--state-dir "$(mktemp -d)"` whenever the pattern set changed, or whenever
-the answer needs to come from the file rather than from a previous verdict.
+does re-scan.
 
 **`--live-window-secs 0` is required when scanning a file you just wrote.**
 The default 300-second window skips recently-modified files, so scanning
